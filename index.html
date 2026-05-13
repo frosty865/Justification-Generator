@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DHS Form 9014 Justification Memo Generator</title>
+  <style>
+    :root{
+      --bg:#f5f7fb;--panel:#fff;--ink:#111827;--muted:#5f6b7a;--line:#d8dee9;
+      --blue:#174ea6;--blue2:#eaf2ff;--red:#b42318;--green:#067647;--amber:#b54708;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,Helvetica,sans-serif;line-height:1.45}
+    header{padding:24px;background:#12355f;color:#fff}
+    header h1{margin:0 0 6px;font-size:26px}
+    header p{margin:0;max-width:1120px;opacity:.94}
+    main{display:grid;grid-template-columns:430px 1fr;gap:16px;padding:16px}
+    section,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 18px rgba(17,24,39,.06)}
+    section{padding:16px}
+    h2{font-size:19px;margin:0 0 12px}
+    h3{font-size:15px;margin:18px 0 8px;padding-top:14px;border-top:1px solid var(--line)}
+    label{display:block;font-weight:700;margin:10px 0 4px}
+    input,textarea,select{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 10px;font:inherit;background:#fff}
+    textarea{min-height:72px;resize:vertical}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .drop{border:1px dashed #9eb5d8;background:var(--blue2);padding:12px;border-radius:12px}
+    .hint,.small{font-size:12px;color:var(--muted)}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    button{border:0;border-radius:10px;padding:10px 12px;background:var(--blue);color:white;font-weight:700;cursor:pointer}
+    button.secondary{background:#344054}
+    button.ghost{background:#eef2f7;color:var(--ink);border:1px solid var(--line)}
+    .check{display:grid;grid-template-columns:22px 1fr;gap:7px;margin:7px 0;align-items:start}
+    .check input{width:auto;margin-top:3px}
+    .preview{padding:16px}
+    .toolbar{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+    #memo{min-height:760px;background:white;border:1px solid var(--line);border-radius:12px;padding:26px;white-space:pre-wrap;outline:none}
+    #extracted{font-family:Consolas,monospace;font-size:12px;min-height:90px}
+    #status{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fbfcff;margin-bottom:10px}
+    .ok{color:var(--green);font-weight:700}.bad{color:var(--red);font-weight:700}.warn{color:var(--amber);font-weight:700}
+    .pill{display:inline-block;border-radius:999px;padding:4px 8px;margin:3px;font-size:12px;background:#eef2f7}
+    .pill.ok{background:#ecfdf3}.pill.bad{background:#fef3f2}.pill.warn{background:#fff7ed}
+    .req{color:var(--red)}
+    details{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px;background:#fbfcff}
+    summary{font-weight:700;cursor:pointer}
+    @media(max-width:980px){main{grid-template-columns:1fr}.row{grid-template-columns:1fr}}
+    @media print{
+      header,main>section,.toolbar,#status,.small{display:none!important}
+      main{display:block;padding:0}.preview{padding:0;border:0;box-shadow:none}
+      #memo{border:0;padding:0;min-height:auto}
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>DHS Form 9014 Justification Memo Generator</h1>
+  <p>Upload a completed DHS Form 9014 PDF. The tool extracts the nominee/form data, applies the clearance justification requirements, and produces an editable justification memo for the sponsored individual. It flags anything the 9014 does not contain that must be verified before submission.</p>
+</header>
+
+<main>
+<section>
+  <h2>1) Receive completed DHS Form 9014</h2>
+  <div class="drop">
+    <label>Upload completed Form 9014 PDF</label>
+    <input id="file" type="file" accept=".pdf,.json,.txt">
+    <div class="hint">Best result: fillable PDF. Text PDFs are also supported. Scanned image-only PDFs require manual paste/entry.</div>
+    <div class="actions">
+      <button type="button" class="ghost" onclick="loadPdfJs()">Load PDF parser</button>
+      <button type="button" class="ghost" onclick="downloadSchema()">Download JSON schema</button>
+    </div>
+  </div>
+
+  <details>
+    <summary>Extracted form text / field data</summary>
+    <textarea id="extracted" placeholder="PDF extraction will appear here. You may also paste Form 9014 text."></textarea>
+    <button type="button" class="ghost" onclick="parseTextIntoFields()">Parse pasted text</button>
+  </details>
+
+  <h3>Extracted 9014 fields</h3>
+  <label>Full legal name <span class="req">*</span></label><input id="fullName">
+  <label>Company name and address <span class="req">*</span></label><textarea id="company"></textarea>
+  <div class="row">
+    <div><label>Work email</label><input id="workEmail"></div>
+    <div><label>Work phone</label><input id="workPhone"></div>
+  </div>
+  <div class="row">
+    <div><label>Type of submission</label><input id="submissionType"></div>
+    <div><label>Program type</label><input id="programType"></div>
+  </div>
+  <label>Nominee is currently a member of</label><input id="memberOf">
+  <div class="row">
+    <div><label>Clearance level requested</label><select id="clearance"><option>Secret</option><option>Top Secret</option></select></div>
+    <div><label>U.S. citizen</label><select id="citizen"><option>Yes</option><option>No</option><option>Not stated</option></select></div>
+  </div>
+  <label>Nominee's job title / position <span class="req">*</span></label><input id="jobTitle">
+  <label>CSO/FSO notified and contact</label><input id="cso">
+  <label>Secure facility answer / location</label><input id="secureFacility">
+  <label>Nominator name / position</label><input id="nominator">
+
+  <h3>9014 eligibility boxes checked</h3>
+  <div class="check"><input id="eoCorporate" type="checkbox"><label for="eoCorporate">Corporate owner/operator determined part of Critical Infrastructure</label></div>
+  <div class="check"><input id="eoSME" type="checkbox"><label for="eoSME">Subject matter expert assisting Federal or State Critical Infrastructure Security and Resilience</label></div>
+  <div class="check"><input id="eoLeadership" type="checkbox"><label for="eoLeadership">Leadership position in Critical Infrastructure coordination, operations, and oversight</label></div>
+  <div class="check"><input id="eoEmployee" type="checkbox"><label for="eoEmployee">Employee of corporate entity relating to protection of Critical Infrastructure</label></div>
+  <div class="check"><input id="eoOther" type="checkbox"><label for="eoOther">Other person determined by DHS to require clearance</label></div>
+
+  <h3>Mission data required for the memo</h3>
+  <p class="hint">A standard 9014 often identifies the person and eligibility category but not all narrative details. When the uploaded form lacks a detail, enter the verified CISA/Region fact here. The memo will not treat placeholders as complete.</p>
+
+  <label>CISA Region/Sector/Federal office that will engage nominee <span class="req">*</span></label>
+  <input id="cisaOffice" placeholder="e.g., CISA Region __ / Sector Risk Management Branch">
+  <label>CISA mission activity supported <span class="req">*</span></label>
+  <textarea id="missionActivity" placeholder="Specific CISA critical infrastructure security/resilience activity."></textarea>
+  <label>Classified information CISA intends to share <span class="req">*</span></label>
+  <textarea id="classifiedInfo" placeholder="Threat reporting, targeting, adversary TTPs, vulnerabilities, risk/consequence info, etc."></textarea>
+  <label>What nominee will do with the classified information <span class="req">*</span></label>
+  <textarea id="useOfInfo" placeholder="Concrete actions: brief leadership, implement mitigations, coordinate protective measures, support CISA planning, etc."></textarea>
+  <label>How those actions align with CISA mission and CI/CIKR <span class="req">*</span></label>
+  <textarea id="alignment"></textarea>
+  <label>Foreseeable need-to-know / why unclassified info is insufficient <span class="req">*</span></label>
+  <textarea id="needToKnow"></textarea>
+  <label>Who will share classified information <span class="req">*</span></label>
+  <input id="sharingParty" placeholder="CISA, DHS, FBI, State Fusion Center, etc.">
+  <div class="row">
+    <div><label>Briefing/crosstalk frequency <span class="req">*</span></label><input id="frequency"></div>
+    <div><label>Who sends invites <span class="req">*</span></label><input id="inviteOwner"></div>
+  </div>
+  <label>Cleared facility/location for access <span class="req">*</span></label><input id="facility">
+  <label>Validation performed</label><textarea id="validation" placeholder="FSO/CSO, SSA, SCC/ISAC, Federal partner validation, etc."></textarea>
+
+  <div class="actions">
+    <button type="button" onclick="generateMemo()">Generate justification memo</button>
+    <button type="button" class="ghost" onclick="copyMemo()">Copy memo</button>
+    <button type="button" class="ghost" onclick="downloadMemo()">Download memo</button>
+    <button type="button" class="ghost" onclick="window.print()">Print / Save PDF</button>
+    <button type="button" class="secondary" onclick="clearAll()">Clear</button>
+  </div>
+</section>
+
+<div class="panel preview">
+  <div class="toolbar">
+    <h2>2) Justification memo output</h2>
+    <span class="small">Editable memo. Review before submitting.</span>
+  </div>
+  <div id="status"></div>
+  <div id="memo" contenteditable="true">Upload a completed Form 9014, complete any mission details not contained in the form, then generate the memo.</div>
+</div>
+</main>
+
+<script>
+const fieldIds = ["fullName","company","workEmail","workPhone","submissionType","programType","memberOf","clearance","citizen","jobTitle","cso","secureFacility","nominator","cisaOffice","missionActivity","classifiedInfo","useOfInfo","alignment","needToKnow","sharingParty","frequency","inviteOwner","facility","validation"];
+const checkIds = ["eoCorporate","eoSME","eoLeadership","eoEmployee","eoOther"];
+const $ = id => document.getElementById(id);
+const val = id => ($(id).value || "").trim();
+const setIf = (id, v) => { if (v && !val(id)) $(id).value = v.trim(); };
+const clean = s => (s || "").replace(/\s+/g," ").trim();
+
+function requiredMissing(){
+  const req = [
+    ["full legal name from 9014","fullName"],["company from 9014","company"],["job title from 9014","jobTitle"],
+    ["CISA office/region/sector","cisaOffice"],["CISA mission activity","missionActivity"],
+    ["classified information CISA will share","classifiedInfo"],["specific use of classified information","useOfInfo"],
+    ["alignment with CISA mission and critical infrastructure","alignment"],["foreseeable need-to-know","needToKnow"],
+    ["party sharing classified information","sharingParty"],["frequency of crosstalk/access","frequency"],
+    ["official responsible for invites","inviteOwner"],["cleared facility/location","facility"]
+  ];
+  return req.filter(([label,id]) => val(id).length < 8).map(([label]) => label);
+}
+
+function getEligibility(){
+  const list = [];
+  if($("eoCorporate").checked) list.push("corporate owner/operator determined by DHS to be part of Critical Infrastructure");
+  if($("eoSME").checked) list.push("subject matter expert selected to assist Federal or State Critical Infrastructure Security and Resilience");
+  if($("eoLeadership").checked) list.push("personnel serving in a leadership position of Critical Infrastructure coordination, operations, or oversight");
+  if($("eoEmployee").checked) list.push("employee of a corporate entity relating to the protection of Critical Infrastructure");
+  if($("eoOther").checked) list.push("other person determined by DHS to require a personnel security clearance");
+  return list;
+}
+
+function statusUpdate(){
+  const missing = requiredMissing();
+  const elig = getEligibility();
+  const bits = [];
+  bits.push(missing.length ? `<span class="pill bad">Missing: ${missing.length}</span>` : `<span class="pill ok">Ready fields complete</span>`);
+  bits.push(elig.length ? `<span class="pill ok">${elig.length} 9014 eligibility box(es)</span>` : `<span class="pill bad">No 9014 eligibility box selected</span>`);
+  if(val("citizen") === "No") bits.push(`<span class="pill bad">U.S. citizenship problem</span>`);
+  if(/other agency|not cisa|fbi mission|state mission/i.test(val("missionActivity")+" "+val("alignment"))) bits.push(`<span class="pill warn">Check CISA sponsorship</span>`);
+  $("status").innerHTML = bits.join(" ") + (missing.length ? `<div class="bad" style="margin-top:8px">Add/verify: ${missing.join("; ")}.</div>` : "");
+  return {missing, elig};
+}
+
+async function loadPdfJs(){
+  if(window.pdfjsLib){ alert("PDF parser already loaded."); return; }
+  await new Promise((resolve,reject)=>{
+    const s=document.createElement("script");
+    s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    s.onload=resolve; s.onerror=reject; document.head.appendChild(s);
+  }).catch(()=>alert("Could not load PDF parser. Paste text manually."));
+  if(window.pdfjsLib){
+    pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    alert("PDF parser loaded. Now choose the completed 9014 PDF.");
+  }
+}
+
+$("file").addEventListener("change", async e=>{
+  const file=e.target.files[0]; if(!file) return;
+  const lower=file.name.toLowerCase();
+  if(lower.endsWith(".json")){
+    const data=JSON.parse(await file.text());
+    fieldIds.forEach(id=>{ if(data[id] !== undefined) $(id).value=data[id]; });
+    checkIds.forEach(id=>{ if(data[id] !== undefined) $(id).checked=!!data[id]; });
+    statusUpdate(); generateMemo(false); return;
+  }
+  if(lower.endsWith(".txt")){
+    $("extracted").value = await file.text(); parseTextIntoFields(); return;
+  }
+  if(lower.endsWith(".pdf")){
+    if(!window.pdfjsLib) await loadPdfJs();
+    if(window.pdfjsLib) await extractPdf(file);
+  }
+});
+
+async function extractPdf(file){
+  const buffer=await file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:buffer}).promise;
+  let text="";
+  let fieldDump=[];
+  try{
+    const fields=await pdf.getFieldObjects();
+    for(const [name, arr] of Object.entries(fields || {})){
+      const values=(arr||[]).map(x=>x.value || x.exportValues || x.defaultValue || "").flat().filter(Boolean).join(", ");
+      if(values) fieldDump.push(`${name}: ${values}`);
+      mapPdfField(name, values);
+    }
+  }catch(e){}
+  for(let p=1;p<=pdf.numPages;p++){
+    const page=await pdf.getPage(p);
+    const content=await page.getTextContent();
+    text += "\n--- PAGE "+p+" ---\n" + content.items.map(i=>i.str).join(" ");
+  }
+  $("extracted").value = (fieldDump.length ? "PDF FORM FIELDS\n"+fieldDump.join("\n")+"\n\nPDF TEXT\n" : "") + text;
+  parseTextIntoFields();
+  statusUpdate();
+}
+
+function mapPdfField(name, value){
+  const n=name.toLowerCase(), v=clean(String(value||""));
+  if(!v) return;
+  if(/full.*legal|full.*name|nominee.*name/.test(n)) setIf("fullName", v);
+  else if(/company/.test(n)) setIf("company", v);
+  else if(/work.*email/.test(n)) setIf("workEmail", v);
+  else if(/work.*phone/.test(n)) setIf("workPhone", v);
+  else if(/type.*submission|submission/.test(n)) setIf("submissionType", v);
+  else if(/program/.test(n)) setIf("programType", v);
+  else if(/member/.test(n)) setIf("memberOf", v);
+  else if(/clearance/.test(n)) { if(/top/i.test(v)) $("clearance").value="Top Secret"; else if(/secret/i.test(v)) $("clearance").value="Secret"; }
+  else if(/citizen/.test(n)) $("citizen").value = /yes|true|1/i.test(v) ? "Yes" : /no|false/i.test(v) ? "No" : "Not stated";
+  else if(/job|title|position/.test(n)) setIf("jobTitle", v);
+  else if(/security.*officer|cso|fso/.test(n)) setIf("cso", v);
+  else if(/facility|secure/.test(n)) setIf("secureFacility", v);
+  else if(/nominator/.test(n)) setIf("nominator", v);
+}
+
+function between(text, startRegex, endRegexes){
+  const m=text.match(startRegex); if(!m) return "";
+  const start=m.index + m[0].length;
+  let end=text.length;
+  for(const r of endRegexes){
+    const sub=text.slice(start).search(r);
+    if(sub>=0) end=Math.min(end, start+sub);
+  }
+  return clean(text.slice(start,end).replace(/^[:\-\s]+/,""));
+}
+
+function parseTextIntoFields(){
+  const t=$("extracted").value.replace(/\r/g,"\n");
+  const flat=clean(t);
+  setIf("fullName", between(flat,/FULL LEGAL NAME(?: \(First, Middle, Last, Suffix\))?/i,[/TYPE OF SUBMISSION/i,/COMPANY NAME/i,/WORK EMAIL/i]));
+  setIf("company", between(flat,/COMPANY NAME AND ADDRESS/i,[/WORK EMAIL/i,/WORK PHONE/i,/PERSONAL EMAIL/i]));
+  setIf("jobTitle", between(flat,/NOMINEE'?S JOB TITLE\/POSITION.*?:/i,[/U\.S\. CITIZEN/i,/Has the Chief/i,/CSO/i]));
+  setIf("memberOf", between(flat,/NOMINEE IS CURRENTLY A MEMBER OF/i,[/OTHER/i,/CLEARANCE LEVEL/i]));
+  setIf("nominator", between(flat,/NOMINATOR NAME/i,[/SIGNATURE/i,/DATE/i,/Position/i]));
+  if(/Top Secret/i.test(flat)) $("clearance").value="Top Secret"; else if(/Secret/i.test(flat)) $("clearance").value="Secret";
+  if(/U\.S\. CITIZEN:?\s*YES/i.test(flat)) $("citizen").value="Yes";
+  if(/U\.S\. CITIZEN:?.{0,40}\bNO\b/i.test(flat) && !/U\.S\. CITIZEN:?\s*YES/i.test(flat)) $("citizen").value="No";
+
+  // Checkbox inference from checked glyphs is unreliable in text PDFs. These rules only check boxes when the text suggests a selected value.
+  const lower=flat.toLowerCase();
+  if(/corporate owners? and operators?.{0,80}(selected|checked|yes|x)/i.test(flat)) $("eoCorporate").checked=true;
+  if(/subject matter experts?.{0,80}(selected|checked|yes|x)/i.test(flat)) $("eoSME").checked=true;
+  if(/leadership positions?.{0,80}(selected|checked|yes|x)/i.test(flat)) $("eoLeadership").checked=true;
+  if(/employees of corporate entities.{0,80}(selected|checked|yes|x)/i.test(flat)) $("eoEmployee").checked=true;
+  if(/other persons?.{0,80}(selected|checked|yes|x)/i.test(flat)) $("eoOther").checked=true;
+
+  // Use secure facility text as facility if the form text clearly contains a location in field data or prior JSON.
+  const facilityGuess = between(flat,/secure facility/i,[/DD254/i,/Nominee satisfied/i,/Attach Justification/i]);
+  if(facilityGuess && facilityGuess.length < 160) setIf("secureFacility", facilityGuess);
+  if(!val("facility") && val("secureFacility") && !/^yes|no/i.test(val("secureFacility"))) setIf("facility", val("secureFacility"));
+  statusUpdate();
+}
+
+function generateMemo(showAlert=true){
+  const {missing, elig}=statusUpdate();
+  const incomplete = missing.length || !elig.length || val("citizen")==="No";
+  const subjectName = clean(val("fullName")) || "[NOMINEE NAME REQUIRED]";
+  const memo =
+`${incomplete ? "DRAFT - REQUIRES ADDITIONAL VERIFIED INFORMATION BEFORE SUBMISSION\n\n" : ""}MEMORANDUM FOR: DHS/CISA Personnel Security Processing
+
+FROM: ${clean(val("nominator")) || "[Nominator Name/Position]"}
+
+SUBJECT: Justification for CISA-Sponsored ${clean(val("clearance")) || "Secret"} Clearance - ${subjectName}
+
+1. Purpose
+
+This memorandum supports the DHS Form 9014 private sector clearance request for ${subjectName}, ${clean(val("jobTitle")) || "[job title required]"} with ${clean(val("company")) || "[company required]"}. The request is submitted as a ${clean(val("submissionType")) || "[type of submission]"} for the ${clean(val("programType")) || "[program type]"} program. The nominee is a U.S. citizen: ${clean(val("citizen")) || "Not stated"}.
+
+This justification is based on the nominee's foreseeable need to access classified national security information for a CISA mission requirement. It is not based solely on the nominee's title, résumé, affiliations, or general professional reputation.
+
+2. CISA Mission Nexus and Federal Requirement
+
+The CISA office, region, sector, or Federal mission element directly engaging the nominee is ${clean(val("cisaOffice")) || "[CISA office/region/sector required]"}. The mission activity supported is: ${clean(val("missionActivity")) || "[mission activity required]"}.
+
+The Federal requirement creating the need for classified access is: ${clean(val("needToKnow")) || "[foreseeable need-to-know required]"}. This access is CISA-sponsored because the nominee's role supports CISA's critical infrastructure security and resilience responsibilities, rather than a company-specific purpose or another agency's independent mission.
+
+3. Eligibility Criteria Reflected on DHS Form 9014
+
+The DHS Form 9014 identifies the nominee as: ${elig.length ? elig.join("; ") : "[no eligibility category selected or detected]"}. These criteria support clearance sponsorship because the nominee is positioned to receive, understand, and act on classified information affecting critical infrastructure and key resources.
+
+The nominee's position and authority are relevant to the CISA mission because ${clean(val("jobTitle")) || "[job title required]"} at ${clean(val("company")) || "[company required]"} has responsibilities connected to ${clean(val("memberOf")) || clean(val("sector")) || "[critical infrastructure sector or membership required]"}. The nominee's role provides the ability to influence critical infrastructure decisions, coordinate protective measures, and capitalize on the value of classified information for authorized national security purposes.
+
+4. Classified Information CISA Intends to Share
+
+CISA is willing to share classified national security information with the nominee concerning: ${clean(val("classifiedInfo")) || "[specific classified information required]"}. The information will be provided by ${clean(val("sharingParty")) || "[sharing party required]"} only when a need-to-know exists and only within authorized classified channels.
+
+This classified information is necessary because unclassified information would not provide sufficient threat context, sensitivity, source protection, or operational detail for the nominee to perform the CISA-supported function described above.
+
+5. Intended Use of Classified Information
+
+The nominee will use the classified information to: ${clean(val("useOfInfo")) || "[specific use required]"}. These actions align with the CISA mission and critical infrastructure protection because: ${clean(val("alignment")) || "[CISA/critical infrastructure alignment required]"}.
+
+The intended use is tied to an authorized governmental function associated with national security. It is not requested for general awareness, personal knowledge, corporate advantage, or routine business purposes.
+
+6. Access Location, Frequency, and Crosstalk
+
+The nominee will access classified information at the following approved or cleared facility: ${clean(val("facility")) || clean(val("secureFacility")) || "[facility/location required]"}. Classified briefings, information sharing, or crosstalk with the Region/Sector will occur ${clean(val("frequency")) || "[frequency required]"}. Invitations and coordination will be provided by ${clean(val("inviteOwner")) || "[responsible official required]"}.
+
+7. Validation
+
+The Chief Security Officer/Facility Security Officer notification information on the Form 9014 is: ${clean(val("cso")) || "[CSO/FSO information not provided]"}. Additional validation performed: ${clean(val("validation")) || "[validation should identify coordination with the CISA Region/Sector, Federal entity, SSA, SCC/ISAC, FSO/CSO, or other appropriate partner]"}. This validation confirms that there is an existing Federal relationship and an intent to share classified information with the nominee for a defined CISA requirement.
+
+8. Conclusion
+
+Based on the information in the completed DHS Form 9014 and the mission details above, ${subjectName} has a foreseeable need for access to classified national security information in support of CISA's critical infrastructure security and resilience mission. The requested clearance should be processed only for the limited purpose described in this memorandum and only to the extent necessary for the nominee to perform the authorized governmental function associated with national security.${incomplete ? "\n\nPROCESSING NOTE: This draft is incomplete. Resolve the missing items flagged above before submission." : ""}`;
+
+  $("memo").innerText = memo;
+  if(showAlert && incomplete) alert("Memo generated as INCOMPLETE. Add the missing verified details shown in the status box before submission.");
+}
+
+function copyMemo(){ navigator.clipboard.writeText($("memo").innerText).then(()=>alert("Memo copied.")); }
+function downloadMemo(){
+  const blob=new Blob([$("memo").innerText],{type:"text/plain;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=(val("fullName")||"9014-justification-memo").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")+".txt";
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function clearAll(){
+  if(!confirm("Clear all fields?")) return;
+  fieldIds.forEach(id=>$(id).value=""); checkIds.forEach(id=>$(id).checked=false);
+  $("clearance").value="Secret"; $("citizen").value="Yes"; $("extracted").value="";
+  $("memo").innerText="Upload a completed Form 9014, complete any mission details not contained in the form, then generate the memo.";
+  statusUpdate();
+}
+function downloadSchema(){
+  const schema={fullName:"",company:"",workEmail:"",workPhone:"",submissionType:"",programType:"",memberOf:"",clearance:"Secret",citizen:"Yes",jobTitle:"",cso:"",secureFacility:"",nominator:"",eoCorporate:false,eoSME:false,eoLeadership:false,eoEmployee:false,eoOther:false,cisaOffice:"",missionActivity:"",classifiedInfo:"",useOfInfo:"",alignment:"",needToKnow:"",sharingParty:"",frequency:"",inviteOwner:"",facility:"",validation:""};
+  const blob=new Blob([JSON.stringify(schema,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="9014-justification-input-schema.json"; a.click(); URL.revokeObjectURL(a.href);
+}
+document.addEventListener("input", e=>{ if(e.target.matches("input,textarea,select")) statusUpdate(); });
+statusUpdate();
+</script>
+</body>
+</html>
